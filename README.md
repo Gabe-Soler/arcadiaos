@@ -4,7 +4,7 @@ ArcadiaOS: an operating system for robot crews building on Mars.
 
 ArcadiaOS decides which robot does what, when, and with how much power, while Earth supervises across a 4–24 minute delay and multi-week blackouts. It is measured on [ArcadiaBench](https://github.com/Gabe-Soler/arcadiabench), and it talks to the world only through [arcadia-protocol](https://github.com/Gabe-Soler/arcadia-protocol). That means the same coordinator can drive the simulator now and real hardware later.
 
-**Version 1.1.0** (tag `v1.1.0`), speaking arcadia-protocol 1.1.0, so it runs under ArcadiaBench 1.1 and later. Release 1.0.0 (tag `v1.0.0`) speaks protocol 1.0.0 and runs under ArcadiaBench 1.0; the two protocol versions do not work together. ArcadiaOS builds the landing pad of every scenario in both of ArcadiaBench's catalogs, with any of the benchmark's crews: catalog 1.0, where a build takes hours, and the default catalog 1.1, where it takes weeks. It has the best headline score in all 18 scenarios of each ([results](#results)).
+**Version 1.1.1** (tag `v1.1.1`), speaking arcadia-protocol 1.1.0, so it runs under ArcadiaBench 1.1 and later. Release 1.0.0 (tag `v1.0.0`) speaks protocol 1.0.0 and runs under ArcadiaBench 1.0; the two protocol versions do not work together. ArcadiaOS builds the landing pad of every scenario in both of ArcadiaBench's catalogs, with any of the benchmark's crews: catalog 1.0, where a build takes hours, and the default catalog 1.1, where it takes weeks. It has the best headline score in all 18 scenarios of each ([results](#results)).
 
 ## What it does
 

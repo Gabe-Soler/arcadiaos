@@ -72,6 +72,15 @@ impl StationLoad {
     pub fn add(&mut self, s: usize, end_t: f64) {
         self.ends.entry(s).or_default().push(end_t);
     }
+
+    /// Forget a robot that was to charge at `s` until `end_t`.
+    pub fn remove(&mut self, s: usize, end_t: f64) {
+        if let Some(ends) = self.ends.get_mut(&s)
+            && let Some(i) = ends.iter().position(|&t| t == end_t)
+        {
+            ends.remove(i);
+        }
+    }
 }
 
 /// Energy bookkeeping across decisions.
