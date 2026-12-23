@@ -2306,6 +2306,7 @@ impl State {
             if self.deliver_charger(round, r, until, plan.as_ref(), cfg, diag) {
                 continue;
             }
+            let plan = plan.map(|p| self.swap_slot(round, r, p, cfg, diag));
             match plan {
                 Some(plan) => issue_charge(
                     &self.world,
@@ -2910,7 +2911,97 @@ impl State {
             })
             .max_by(|a, b| a.est_end_t.total_cmp(&b.est_end_t).then(b.robot.cmp(&a.robot)))
             .map(|a| (a.robot, a.est_end_t));
-        let Some((v, end_t)) = victim else { return };
+        if let Some((v, end_t)) = victim {
+            self.cut_charge(round, v, s, end_t, r, diag);
+        }
+    }
+
+    /// Robot `r` is low and `plan` would draw on the locked energy reserve:
+    /// give it the slot of a robot that is charging and can do without. That
+    /// robot is above its own low-water mark and still had at least as much
+    /// to draw as `r` needs, so the bank gives no more than it was already
+    /// committed to and Earth's approval is not needed. Of those, the one
+    /// furthest above its mark gives way. Returns the plan to charge by:
+    /// `plan` itself when nothing was swapped.
+    fn swap_slot(
+        &mut self,
+        round: &mut Round,
+        r: usize,
+        plan: ChargePlan,
+        cfg: &Config,
+        diag: &Diag,
+    ) -> ChargePlan {
+        let ChargeSource::Station(at) = plan.source else {
+            return plan;
+        };
+        let Some(spare) = round.reserve_spare_w else {
+            return plan;
+        };
+        let slot_w = |s: usize| self.reg.stations()[s].slot_power_w;
+        if spare >= slot_w(at) || round.blocked.contains("cancel") {
+            return plan;
+        }
+        let wanted = plan.until_wh - self.world.fleet.get(r).battery_wh();
+        let mut pick: Option<(f64, usize, usize, f64)> = None;
+        for a in self.exec.all_active() {
+            let Job::Charge { plan: theirs, .. } = &a.job else {
+                continue;
+            };
+            let ChargeSource::Station(s) = theirs.source else {
+                continue;
+            };
+            let e = self.world.fleet.get(a.robot);
+            // One still driving there or queueing draws nothing to hand over.
+            // A robot refilling its own tank has no stated end to its draw.
+            if a.robot == r
+                || e.status() != RobotStatus::Charging
+                || theirs.fill_tank
+                || !self.in_contact(a.robot)
+                || Energy::low(&self.world, &self.reg, a.robot, cfg)
+                || theirs.until_wh - e.battery_wh() < wanted
+            {
+                continue;
+            }
+            let Some(pos) = e.position() else { continue };
+            let above = e.battery_wh() - Energy::reserve_wh(&self.reg, a.robot, pos, cfg);
+            if pick.is_none_or(|(b, v, ..)| above > b || (above == b && a.robot < v)) {
+                pick = Some((above, a.robot, s, a.est_end_t));
+            }
+        }
+        let Some((_, v, s, end_t)) = pick else {
+            return plan;
+        };
+        // Plan on the slot it leaves before taking it away.
+        let mut load = round.load.clone();
+        load.remove(s, end_t);
+        let Some(new) =
+            self.energy
+                .plan_charge(&self.world, &self.reg, r, plan.until_wh, &load, &[])
+        else {
+            return plan;
+        };
+        let ChargeSource::Station(to) = new.source else {
+            return plan;
+        };
+        let freed = slot_w(s);
+        if slot_w(to) > spare + freed || !self.cut_charge(round, v, s, end_t, r, diag) {
+            return plan;
+        }
+        round.reserve_spare_w = Some(spare + freed);
+        new
+    }
+
+    /// Cancel robot `v`'s charge at station `s`, expected to end at `end_t`,
+    /// to free the slot for robot `r`. Returns whether it was cancelled.
+    fn cut_charge(
+        &mut self,
+        round: &mut Round,
+        v: usize,
+        s: usize,
+        end_t: f64,
+        r: usize,
+        diag: &Diag,
+    ) -> bool {
         if let Some((cancel, old)) = self.exec.cancel(v, &self.reg.robot(v).id) {
             diag.info(round.now, || {
                 format!(
@@ -2921,13 +3012,11 @@ impl State {
                 )
             });
             round.cmds.push(cancel);
-            if let Some(ends) = round.load.ends.get_mut(&s)
-                && let Some(i) = ends.iter().position(|&t| t == end_t)
-            {
-                ends.remove(i);
-            }
+            round.load.remove(s, end_t);
             round.charging_w = (round.charging_w - self.reg.stations()[s].slot_power_w).max(0.0);
+            return true;
         }
+        false
     }
 
     /// Whether an optional charge may draw on the site grid now.
@@ -3478,6 +3567,102 @@ mod tests {
             }
         );
         assert!(os.health().is_some());
+    }
+
+    /// A worker with a large battery is charging when the site bank falls into
+    /// its locked reserve, and the scout is nearly flat. Returns the
+    /// decision taken then, with the worker charged to `worker_wh`.
+    fn low_scout_while_the_reserve_is_locked(worker_wh: f64) -> Decision {
+        let power = |t: f64, demand_w: f64, storage_wh: f64| Event {
+            t,
+            kind: EventKind::Power {
+                solar_w: 0.0,
+                fission_w: 5_000.0,
+                demand_w,
+                storage_wh,
+                storage_capacity_wh: 100_000.0,
+                daylight: false,
+            },
+        };
+        let mut h = hello();
+        h.scenario.robots[0].battery_capacity_wh = 1_000.0;
+        h.scenario.robots[1].battery_capacity_wh = 20_000.0;
+        h.scenario
+            .policy
+            .levels
+            .insert("commit_energy_reserve".into(), level(4));
+        let mut os = Coordinator::with_config(Config::default(), Diag::new(Level::Off));
+        os.start(h);
+        let mut worker = state("worker", 0, 0);
+        worker.battery_wh = 600.0;
+        let mut scout = state("scout", 2, 2);
+        scout.battery_wh = 900.0;
+        let d = os.decide(&Observation {
+            seq: 0,
+            t: 0.0,
+            events: vec![goal(), power(0.0, 2_000.0, 90_000.0)],
+            robots: vec![scout.clone(), worker.clone()],
+        });
+        let charge = command_for(&d, "worker").expect("the worker charges");
+        assert!(matches!(charge.action, Action::Charge { .. }));
+        let mut events = vec![power(60.0, 5_000.0, 10_000.0)];
+        if let Some(c) = command_for(&d, "scout") {
+            events.push(Event {
+                t: 60.0,
+                kind: EventKind::CommandCompleted {
+                    command_id: c.command_id.clone(),
+                    robot_id: "scout".into(),
+                    energy_used_wh: 1.0,
+                },
+            });
+        }
+        worker.status = RobotStatus::Charging;
+        worker.current_command = Some(charge.command_id.clone());
+        worker.battery_wh = worker_wh;
+        scout.battery_wh = 40.0;
+        os.decide(&Observation {
+            seq: 1,
+            t: 60.0,
+            events,
+            robots: vec![scout, worker],
+        })
+    }
+
+    fn asks_for_the_reserve(d: &Decision) -> bool {
+        d.to_earth.iter().any(|m| {
+            matches!(&m.body, Downlink::ApprovalRequest { action, .. } if action == "commit_energy_reserve")
+        })
+    }
+
+    #[test]
+    fn a_low_robot_takes_a_slot_in_use_while_the_reserve_is_locked() {
+        let d = low_scout_while_the_reserve_is_locked(1_500.0);
+        let at = |id: &str, f: &dyn Fn(&Action) -> bool| {
+            d.commands
+                .iter()
+                .position(|c| c.robot_id == id && f(&c.action))
+        };
+        let cancel = at("worker", &|a| matches!(a, Action::Cancel { .. }));
+        let charge = at("scout", &|a| matches!(a, Action::Charge { .. }));
+        assert!(cancel.is_some(), "{:?}", d.commands);
+        assert!(charge > cancel, "the slot is freed first");
+        assert!(
+            !asks_for_the_reserve(&d),
+            "nothing more is drawn from the reserve"
+        );
+    }
+
+    #[test]
+    fn a_robot_that_is_low_itself_keeps_its_slot() {
+        let d = low_scout_while_the_reserve_is_locked(700.0);
+        assert!(
+            !d.commands
+                .iter()
+                .any(|c| matches!(c.action, Action::Cancel { .. } | Action::Charge { .. })),
+            "{:?}",
+            d.commands
+        );
+        assert!(asks_for_the_reserve(&d), "Earth is asked instead");
     }
 
     #[test]

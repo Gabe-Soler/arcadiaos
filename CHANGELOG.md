@@ -4,6 +4,18 @@ All notable changes to ArcadiaOS. Versions follow semver.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-22
+
+The results published for 1.1.0 stand as 1.1.0's. Over the same 900 runs 1.1.1 finishes every one, and no scenario's headline moves by more than 0.0012. On the fleet design track it finishes 599 of 600: in one `cascading_faults` run (seed 31) the crew's only hauler and only excavator break down within two minutes of each other. On 400 other seeds of that scenario 1.1.1 finishes 398 and 1.1.0 finishes 397.
+
+### Fixed
+
+- **A robot ran flat beside robots that were charging.** With the site bank in its last quarter, new station charging waits for Earth's approval (`commit_energy_reserve`), which can take most of a sol. A robot at its low-water mark waited too, and could go flat where nothing could reach it. It now takes the slot of a robot that is above its own low-water mark and still had at least as much to draw, so the reserve gives no more than it was already committed to. A crew of 2 scouts, 1 excavator, no hauler and 10 compactor-sinterers finishes 51 of 60 runs where it finished 27. In the other 9 its excavator, the only robot that can tow, breaks down with a fault that only a depot can clear.
+
+### Changed
+
+- **CI** runs the integration tests against ArcadiaBench's release 1.1.0 instead of a commit just before it.
+
 ### Added
 
 - **A Dockerfile.** ArcadiaOS builds into an image whose entrypoint is the coordinator, which is how ArcadiaBench's leaderboard builds and runs an entry. It needs no network, no writable files and no privileges at run time. CI builds it and checks that a run in the container is byte for byte the run of the binary.
@@ -34,7 +46,7 @@ It speaks arcadia-protocol 1.1.0, which does not work with protocol 1.0: it need
 - **Protocol 1.1.0.** ArcadiaOS speaks arcadia-protocol 1.1.0.
   - **Constants from the simulator.** `hello` now carries the constants of the simulator's world (`scenario.constants`), and ArcadiaOS uses them in place of the values it assumed: the grade window, compaction settlement, minimum work time, rock density, the repair, tow, service and cannibalizing numbers, the heater's threshold and draw, the relay radio power, the lost-link timeout and Earth's response time. Without them it assumes protocol 1.0's reference constants, as before.
   - **Mobile chargers' tanks.** A charger's own reading of its tank (`tank_wh`) replaces ArcadiaOS's running estimate whenever the snapshot is current.
-  - **Pass windows.** The Earth link's new cause `between_passes` and the end of the window in progress (`window_end_t`) are taken in. Nothing acts on them yet.
+  - **Pass windows.** The Earth link's new cause `between_passes` and the end of the window in progress (`window_end_t`) are taken in, and the expected time of Earth's answer uses them.
   - **Later minor versions.** Values this version does not know (a status, a surface, a reject reason, a fault severity, an uplink, an objective) are handled safely instead of being impossible: an unknown status is not commanded, an unknown surface is treated as unworked ground, and an unknown message is ignored.
 - **Cold nights.** When heaters will run is still forecast as a window of the sol, but a temperature seen on the wrong side of the simulator's threshold now moves the window. On ArcadiaBench the assumed window already holds, so nothing changes there.
 - **Integration tests.** The existing ones name ArcadiaBench's catalog 1.0, a new one builds on each outpost of catalog 1.1, and CI runs them against ArcadiaBench's `main` at the commit that added catalogs and the fleet design track.

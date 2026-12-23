@@ -6,14 +6,12 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # ArcadiaBench revision the integration job runs against: the commit that
-  # adds `arcadiabench scenario` and `arcadiabench crew` to the `main` with
-  # scenario catalogs and the fleet design track (1.1.0, not yet released),
-  # which speaks arcadia-protocol 1.1.0 like this coordinator. The
-  # integration tests run the `nominal` and `conjunction` variants of
+  # ArcadiaBench revision the integration job runs against: release v1.1.0,
+  # pinned by commit. It speaks arcadia-protocol 1.1.0 like this coordinator.
+  # The integration tests run the `nominal` and `conjunction` variants of
   # catalog 1.0, a build on each outpost of catalog 1.1, and the fleet
   # design track with a crew ArcadiaOS designs.
-  BENCH_REF: 36ecd7a463bf8775635fef2e078ff1ddc7882447
+  BENCH_REF: 7db45ce8a08733ceff2a800fdf251429bceb2cbe
 
 jobs:
   check:

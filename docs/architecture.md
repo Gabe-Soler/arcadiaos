@@ -205,6 +205,7 @@ The simulator draws a step's energy when the step starts, and a step the battery
 - **Affordability.** A task is issued only if the battery covers its energy estimate (with a safety factor) and that reserve. A robot below its low-water mark charges before anything else.
 - **Charge target.** A robot charges to what its remaining share of the work needs, from the current workload and the capacity plan, plus the drive back and the reserve. It never charges less than a worthwhile top-up, and never more than full, so the last charge of the run is not wasted.
 - **Source choice.** Every station is considered, with the expected queue from robots already charging there and the bank's delivery fraction, alongside every free mobile charger with enough in its tank. The quickest option, return trip included, wins.
+- **Swapping slots.** While the site's energy reserve is locked (`commit_energy_reserve`, see [Authority and Earth](#authority-and-earth)), a robot at its low-water mark may take the slot of one that is charging. The robot that gives way must be above its own low-water mark and still have at least as much to draw as the other needs; of those, it is the one furthest above its mark. The bank then gives no more than it was already committed to, so Earth is not asked.
 - **Opportunistic charging.** A robot with nothing to do that will need more energy anyway tops up now.
 - **Mobile chargers and rescue.** A mobile charger serving a robot is reserved until the session ends. A stranded robot that can reach no charger gets the nearest free mobile charger driven over to it. An idle charger whose tank has fallen below half goes to a station to fill its battery and then its tank.
 
@@ -253,7 +254,7 @@ Approvals are scoped to their purpose: an approval to strip one donor for one ro
 
 - `replan`: re-solving the capacity plan because the set of working robots changed (a robot disabled, back, or lost). Notified at level 2; at levels 3 and 4 the old plan stands until Earth agrees.
 - `reassign_task`: a task released by a robot that was disabled during it, offered to the others. Notified at level 2; at levels 3 and 4 the task is held for its robot until Earth agrees.
-- `commit_energy_reserve`: station charging that draws on the bottom quarter of the site bank (`bank_floor_frac`) while the bank is that low. At level 2 it is notified once per episode; at levels 3 and 4 such charging waits for Earth's approval (charging the current supply can cover still goes ahead).
+- `commit_energy_reserve`: station charging that draws on the bottom quarter of the site bank (`bank_floor_frac`) while the bank is that low. At level 2 it is notified once per episode; at levels 3 and 4 such charging waits for Earth's approval (charging the current supply can cover still goes ahead, and so does a swap of slots, see [Energy policy](#energy-policy)).
 - `abandon_section`: ArcadiaOS never abandons a section.
 
 ### The level-3 fallback rule
@@ -468,11 +469,12 @@ ArcadiaBench's [demo replays](https://github.com/Gabe-Soler/arcadiabench/blob/ma
 | 2, 4, 3, 8: the Large preset's shape, cut to fit | 9.96 t | 18.4 | 0.526 | 60 |
 | 2, 2, 2, 6: the Medium preset's crew | 7.02 t | 24.5 | 0.409 | 60 |
 | 1, 1, 1, 3: the Small preset's crew | 3.51 t | 48.7 | 0.207 | 60 |
-| 2, 1, 0, 10: no hauler | 9.60 t | 16.0 when it finishes | 0.271 | 27 |
+| 2, 1, 0, 10: no hauler, ArcadiaOS 1.1.0 | 9.60 t | 16.0 when it finishes | 0.271 | 27 |
+| 2, 1, 0, 10: no hauler, ArcadiaOS 1.1.1 | 9.60 t | 16.4 when it finishes | 0.508 | 51 |
 
 The headline here is against the track's one reference for every crew, so a crew with few sinterers scores low. The designer's neighbours with one or three scouts score the same within 0.001.
 
-**What it does not know.** It designs for the one scenario it is given, so a crew for the nominal plant is not the best for `nuclear_heavy`, where power is plentiful and an eleventh sinterer would pay. And the last row shows a limit of ArcadiaOS as well as of the crew. The crew had one robot that nothing could recover, and ArcadiaOS let it run flat while it waited for Earth. It could have given that robot a slot a sinterer was charging in, which draws nothing more from the bank; it does not yet. With a mobile charger in the crew the same seeds all finish.
+**What it does not know.** It designs for the one scenario it is given, so a crew for the nominal plant is not the best for `nuclear_heavy`, where power is plentiful and an eleventh sinterer would pay. The last two rows are a crew with one robot that nothing else can recover. ArcadiaOS 1.1.0 let that robot run flat while it waited for Earth. Since 1.1.1 it takes a slot from a robot that can spare it ([Energy policy](#energy-policy)), and the runs that still fail are those where it breaks down with a fault only a depot can clear. With a hauler in the crew, which can charge a robot in the field and tow one, all 60 runs of the same seeds finish.
 
 ## Extension points
 
